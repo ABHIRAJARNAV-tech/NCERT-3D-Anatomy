@@ -41,8 +41,14 @@ import {
   syncGroupColorsToViewer
 } from '../viewer/boneGroups.js';
 import {
-  ANIMATION_LIST,
-  startAnimation,
+  MOVEMENTS_1000,
+  MOVEMENT_CATEGORIES,
+  searchMovements
+} from '../data/movements1000.js';
+import { SYSTEM_IDS } from '../data/anatomy.js';
+import { loadTa2Data, searchTa2 } from '../data/ta2.js';
+import {
+  startMovement,
   toggleAnimationPlay,
   setAnimationSpeed,
   stopAndResetAnimation,
@@ -61,8 +67,8 @@ import { setSceneBackground } from '../viewer/createScene.js';
 import { selectPartById, deselectPart } from '../viewer/selection.js';
 import { focusOnMesh } from '../viewer/camera.js';
 import { getMeshRegistry, loadModel } from '../viewer/loadModel.js';
-import { showSystem, setPartVisibility, setPartTransparency, clearGhost } from '../viewer/visibility.js';
-import { state, batchPartStates, notify, getPartState, setPartState } from '../state/store.js';
+import { showSystem, hideSystem, setPartVisibility, setPartTransparency, clearGhost } from '../viewer/visibility.js';
+import { state, batchPartStates, notify, getPartState, setPartState, getSystemParts } from '../state/store.js';
 
 let isLightStudio = true;
 let drawerOpen = false;
@@ -224,8 +230,8 @@ export function initNcertOverlay(viewer) {
     <div class="ncert-tabs" role="tablist">
       <button type="button" class="ncert-tab is-active" data-ncert-tab="colors" role="tab">Colors</button>
       <button type="button" class="ncert-tab" data-ncert-tab="groups" role="tab">Groups</button>
-      <button type="button" class="ncert-tab" data-ncert-tab="move" role="tab">Move</button>
-      <button type="button" class="ncert-tab" data-ncert-tab="bones" role="tab">Bones</button>
+      <button type="button" class="ncert-tab" data-ncert-tab="move" role="tab">Move 1K</button>
+      <button type="button" class="ncert-tab" data-ncert-tab="bones" role="tab">Data</button>
     </div>
 
     <div class="ncert-drawer-body">
@@ -298,38 +304,70 @@ export function initNcertOverlay(viewer) {
         <div id="ncertSavedGroupsList" class="ncert-groups-list"></div>
       </div>
 
-      <!-- TAB: MOVE -->
+      <!-- TAB: MOVE (1,000 MOVEMENTS & REFLEXES) -->
       <div class="ncert-tab-panel hidden" data-ncert-panel="move">
         <div class="ncert-controls-box">
-          <div class="ncert-toggle-row">
-            <button type="button" class="ncert-pill" id="ncertAnimPlayBtn" disabled>Play / Pause</button>
-            <button type="button" class="ncert-pill" id="ncertAnimResetBtn">Reset Pose</button>
+          <div id="ncertActiveMoveCard" class="ncert-active-move">
+            <strong>Select any movement below</strong>
+            <span>1,000 playable actions: Yes/No nod, knee-jerk & reflexes, walk, run, limbs, spine, breathing, sports & ADL.</span>
+          </div>
+          <div class="ncert-move-btns">
+            <button type="button" class="ncert-pill" id="ncertMovePrevBtn" title="Previous movement">‹</button>
+            <button type="button" class="ncert-pill" id="ncertAnimPlayBtn" disabled>Play</button>
+            <button type="button" class="ncert-pill" id="ncertMoveNextBtn" title="Next movement">›</button>
+            <button type="button" class="ncert-pill" id="ncertMoveRandBtn" title="Random movement">🎲</button>
+            <button type="button" class="ncert-pill" id="ncertAnimResetBtn" title="Reset pose">Reset</button>
           </div>
           <label class="ncert-slider-label">
             <span>Speed <strong id="ncertSpeedVal">1.0×</strong></span>
             <input type="range" id="ncertSpeedRange" min="0.25" max="2.5" step="0.05" value="1" />
           </label>
-          <div class="ncert-hint">Real procedural joint pivot rig on genuine Z-Anatomy bone meshes (Hip, Knee, Ankle, Shoulder, Elbow, Wrist, Neck & Ribcage).</div>
+          <input type="text" id="ncertMoveSearch" class="ncert-input" placeholder="Search 1,000 (yes, no, reflex, sneeze, walk...)" />
+          <div class="ncert-cat-row" id="ncertMoveCats">
+            ${MOVEMENT_CATEGORIES.map((c, i) => `
+              <button type="button" class="ncert-cat-pill${i === 0 ? ' is-active' : ''}" data-move-cat="${c.id}">${esc(c.label)}</button>
+            `).join('')}
+          </div>
         </div>
-        <div class="ncert-anim-grid" id="ncertAnimGrid">
-          ${ANIMATION_LIST.map(a => `
-            <button type="button" class="ncert-anim-card" data-anim-id="${a.id}" title="${esc(a.desc)}">
-              <span class="ncert-anim-icon">${a.icon}</span>
-              <span class="ncert-anim-label">${esc(a.label)}</span>
-            </button>
-          `).join('')}
-        </div>
+        <div class="ncert-section-title" id="ncertMoveCount">Showing 36 of 1,000 movements</div>
+        <div class="ncert-move-list" id="ncertAnimGrid"></div>
+        <button type="button" class="ncert-pill" id="ncertMoveMoreBtn">Show more movements</button>
       </div>
 
-      <!-- TAB: BONES -->
+      <!-- TAB: DATA (ALL 7 Z-ANATOMY SYSTEMS + 7,297 TA2 TERMS + NCERT BONES) -->
       <div class="ncert-tab-panel hidden" data-ncert-panel="bones">
-        <div class="ncert-section-title">High-Yield NCERT Class 11 Bones</div>
-        <div class="ncert-quick-list" id="ncertQuickList">
-          ${NCERT_QUICK_LIST.map(item => `
-            <button type="button" class="ncert-quick-btn" data-ncert-part="${esc(item.id)}" data-ncert-action="${esc(item.action || '')}">
-              ${esc(item.label)}
-            </button>
-          `).join('')}
+        <div class="ncert-controls-box">
+          <div class="ncert-section-title">All 7 Z-Anatomy Systems (2,827 Meshes)</div>
+          <div class="ncert-toggle-row">
+            <button type="button" class="ncert-pill is-accent" id="ncertLoadAllSysBtn">Load All 7</button>
+            <button type="button" class="ncert-pill" id="ncertSkeletonOnlyBtn">Skeleton Only</button>
+          </div>
+          <div id="ncertSysStatusMsg" class="ncert-hint">19 MB Draco-compressed medical scans (CC BY-NC-SA 4.0).</div>
+          <div id="ncertSysList" class="ncert-sys-list"></div>
+        </div>
+
+        <details class="ncert-accordion" open>
+          <summary>TA2 Terminology Index (7,297) <span class="ncert-focus-link">Z-Anatomy</span></summary>
+          <input type="text" id="ncertTa2Search" class="ncert-input" placeholder="Search English, Latin or TA2 ID..." style="margin-bottom:6px;" />
+          <div id="ncertTa2Results" class="ncert-ta2-list">
+            <div class="ncert-hint">Opening TA2 index from official Z-Anatomy TA2.csv...</div>
+          </div>
+        </details>
+
+        <details class="ncert-accordion">
+          <summary>High-Yield NCERT Class 11 Bones</summary>
+          <div class="ncert-quick-list" id="ncertQuickList">
+            ${NCERT_QUICK_LIST.map(item => `
+              <button type="button" class="ncert-quick-btn" data-ncert-part="${esc(item.id)}" data-ncert-action="${esc(item.action || '')}">
+                ${esc(item.label)}
+              </button>
+            `).join('')}
+          </div>
+        </details>
+
+        <div class="ncert-hint">
+          Desktop Blender sources (<code>Z-Anatomy.zip</code>, <code>Z-Biomechanics.7z</code>) are linked on
+          <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener" style="color:var(--accent);">Z-Anatomy GitHub</a>.
         </div>
       </div>
     </div>
@@ -471,8 +509,16 @@ export function initNcertOverlay(viewer) {
       playBtn.classList.toggle('is-active', s.playing);
     }
     moveBtn.classList.toggle('is-active', !!s.activeAnim && s.playing);
-    drawer.querySelectorAll('[data-anim-id]').forEach(card => {
-      card.classList.toggle('is-active', card.dataset.animId === s.activeAnim);
+    const card = drawer.querySelector('#ncertActiveMoveCard');
+    if (card) {
+      if (s.activeMovement) {
+        card.innerHTML = `<strong>${esc(s.activeMovement.icon)} ${esc(s.activeMovement.name)}</strong><span><b>${esc(s.activeMovement.joint)}</b> — ${esc(s.activeMovement.note)}</span>`;
+      } else {
+        card.innerHTML = `<strong>Select any movement below</strong><span>1,000 playable actions: Yes/No nod, knee-jerk & reflexes, walk, run, limbs, spine, breathing, sports & ADL.</span>`;
+      }
+    }
+    drawer.querySelectorAll('[data-anim-id]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.animId === s.activeAnim);
     });
   }
 
@@ -675,16 +721,88 @@ export function initNcertOverlay(viewer) {
     clearMultiSelection(viewer);
   });
 
-  // Move tab actions
-  drawer.querySelectorAll('[data-anim-id]').forEach(card => {
-    card.addEventListener('click', async () => {
-      await ensureSkeletalLoaded();
-      const animId = card.dataset.animId;
-      clearGhost();
-      const wasActive = getAnimationState().activeAnim;
-      if (!wasActive) focusRegion('all', viewer);
-      startAnimation(animId, viewer);
+  // --- MOVE 1,000 TAB LOGIC ---
+  let moveQuery = '';
+  let moveCat = 'all';
+  let moveLimit = 36;
+  let lastMoveItems = [];
+
+  async function playMoveObj(m) {
+    if (!m) return;
+    await ensureSkeletalLoaded();
+    clearGhost();
+    const wasActive = getAnimationState().activeAnim;
+    if (!wasActive) focusRegion('all', viewer);
+    startMovement(m, viewer);
+  }
+
+  function renderMoveList() {
+    const { items, total } = searchMovements(moveQuery, moveCat, moveLimit);
+    lastMoveItems = items;
+    const countEl = drawer.querySelector('#ncertMoveCount');
+    if (countEl) {
+      countEl.textContent = `Showing ${items.length} of ${total} movement${total === 1 ? '' : 's'}`;
+    }
+    const grid = drawer.querySelector('#ncertAnimGrid');
+    const activeId = getAnimationState().activeAnim;
+    if (grid) {
+      if (items.length === 0) {
+        grid.innerHTML = `<div class="ncert-empty">No movements matched "${esc(moveQuery)}".</div>`;
+      } else {
+        grid.innerHTML = items.map(m => `
+          <button type="button" class="ncert-move-row${m.id === activeId ? ' is-active' : ''}" data-anim-id="${esc(m.id)}" title="${esc(m.note)}">
+            <span class="ncert-move-icon">${m.icon}</span>
+            <span class="ncert-move-text">
+              <strong>${esc(m.name)}</strong>
+              <small>${esc(m.joint)}</small>
+            </span>
+          </button>
+        `).join('');
+        grid.querySelectorAll('[data-anim-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const m = MOVEMENTS_1000.find(x => x.id === btn.dataset.animId);
+            playMoveObj(m);
+          });
+        });
+      }
+    }
+    const moreBtn = drawer.querySelector('#ncertMoveMoreBtn');
+    if (moreBtn) {
+      moreBtn.classList.toggle('hidden', items.length >= total);
+      moreBtn.textContent = `Show more (${total - items.length} left)`;
+    }
+  }
+
+  drawer.querySelector('#ncertMoveSearch').addEventListener('input', e => {
+    moveQuery = e.target.value;
+    moveLimit = 36;
+    renderMoveList();
+  });
+  drawer.querySelectorAll('[data-move-cat]').forEach(pill => {
+    pill.addEventListener('click', () => {
+      moveCat = pill.dataset.moveCat;
+      moveLimit = 36;
+      drawer.querySelectorAll('[data-move-cat]').forEach(p => p.classList.toggle('is-active', p === pill));
+      renderMoveList();
     });
+  });
+  drawer.querySelector('#ncertMoveMoreBtn').addEventListener('click', () => {
+    moveLimit += 60;
+    renderMoveList();
+  });
+  drawer.querySelector('#ncertMovePrevBtn').addEventListener('click', () => {
+    const cur = getAnimationState().activeAnim;
+    const idx = Math.max(0, MOVEMENTS_1000.findIndex(m => m.id === cur));
+    playMoveObj(MOVEMENTS_1000[(idx - 1 + MOVEMENTS_1000.length) % MOVEMENTS_1000.length]);
+  });
+  drawer.querySelector('#ncertMoveNextBtn').addEventListener('click', () => {
+    const cur = getAnimationState().activeAnim;
+    const idx = MOVEMENTS_1000.findIndex(m => m.id === cur);
+    playMoveObj(MOVEMENTS_1000[(idx + 1) % MOVEMENTS_1000.length]);
+  });
+  drawer.querySelector('#ncertMoveRandBtn').addEventListener('click', () => {
+    const pool = lastMoveItems.length > 0 && moveQuery ? lastMoveItems : MOVEMENTS_1000;
+    playMoveObj(pool[Math.floor(Math.random() * pool.length)]);
   });
   drawer.querySelector('#ncertAnimPlayBtn').addEventListener('click', () => {
     toggleAnimationPlay(viewer);
@@ -698,6 +816,110 @@ export function initNcertOverlay(viewer) {
     drawer.querySelector('#ncertSpeedVal').textContent = `${s.toFixed(1)}×`;
     setAnimationSpeed(s);
   });
+
+  // --- ALL 7 Z-ANATOMY SYSTEMS & TA2 (7,297) DATA TAB ---
+  const SYS_META = {
+    skeletal: 'Skeletal',
+    joints: 'Joints',
+    muscular: 'Muscular',
+    cardiovascular: 'Cardiovascular',
+    lymphatic: 'Lymphatic',
+    nervous: 'Nervous & Sense',
+    visceral: 'Visceral Organs'
+  };
+
+  function renderSysList() {
+    const wrap = drawer.querySelector('#ncertSysList');
+    if (!wrap) return;
+    wrap.innerHTML = SYSTEM_IDS.map(sysId => {
+      const count = getSystemParts(sysId).length;
+      const loaded = state.loadedSystems.includes(sysId);
+      return `
+        <button type="button" class="ncert-sys-row${loaded ? ' is-loaded' : ''}" data-load-sys="${sysId}">
+          <span>${esc(SYS_META[sysId] || sysId)} <small>(${count})</small></span>
+          <em>${loaded ? 'Loaded' : 'Load'}</em>
+        </button>
+      `;
+    }).join('');
+    wrap.querySelectorAll('[data-load-sys]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const sysId = btn.dataset.loadSys;
+        const msg = drawer.querySelector('#ncertSysStatusMsg');
+        if (msg) msg.textContent = `Loading ${SYS_META[sysId] || sysId}...`;
+        await loadModel(sysId, viewer);
+        showSystem(sysId);
+        const cb = document.querySelector(`#systemsList [data-system-checkbox="${sysId}"]`);
+        if (cb) cb.checked = true;
+        renderSysList();
+        if (msg) msg.textContent = `${state.loadedSystems.length} / 7 systems loaded (${getMeshRegistry().size} structures).`;
+      });
+    });
+  }
+
+  drawer.querySelector('#ncertLoadAllSysBtn').addEventListener('click', async () => {
+    const msg = drawer.querySelector('#ncertSysStatusMsg');
+    const btn = drawer.querySelector('#ncertLoadAllSysBtn');
+    if (btn) btn.disabled = true;
+    try {
+      let done = 0;
+      for (const sysId of SYSTEM_IDS) {
+        if (msg) msg.textContent = `Loading ${SYS_META[sysId] || sysId} (${done + 1}/7)...`;
+        await loadModel(sysId, viewer);
+        showSystem(sysId);
+        const cb = document.querySelector(`#systemsList [data-system-checkbox="${sysId}"]`);
+        if (cb) cb.checked = true;
+        done++;
+        renderSysList();
+      }
+      focusRegion('all', viewer);
+      if (msg) msg.textContent = `All 7 Z-Anatomy systems loaded (${getMeshRegistry().size} real meshes)!`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  drawer.querySelector('#ncertSkeletonOnlyBtn').addEventListener('click', async () => {
+    await ensureSkeletalLoaded();
+    SYSTEM_IDS.forEach(sysId => {
+      if (sysId === 'skeletal') {
+        showSystem(sysId);
+      } else if (state.loadedSystems.includes(sysId)) {
+        hideSystem(sysId);
+      }
+      const cb = document.querySelector(`#systemsList [data-system-checkbox="${sysId}"]`);
+      if (cb) cb.checked = sysId === 'skeletal';
+    });
+    renderSysList();
+    const msg = drawer.querySelector('#ncertSysStatusMsg');
+    if (msg) msg.textContent = 'Showing Skeletal system only (all others hidden).';
+  });
+
+  let ta2Loaded = false;
+  async function renderTa2(query = '') {
+    const box = drawer.querySelector('#ncertTa2Results');
+    if (!box) return;
+    const rows = await loadTa2Data();
+    ta2Loaded = true;
+    const matches = searchTa2(query, 50, rows);
+    if (!matches.length) {
+      box.innerHTML = `<div class="ncert-hint">No TA2 matches for "${esc(query)}".</div>`;
+      return;
+    }
+    box.innerHTML = matches.map(r => `
+      <div class="ncert-ta2-row">
+        <span class="ncert-ta2-id">TA2 ${esc(r[0])}</span>
+        <div><strong>${esc(r[1])}</strong><small>${esc(r[2])}</small></div>
+      </div>
+    `).join('');
+  }
+  drawer.querySelector('#ncertTa2Search').addEventListener('input', e => renderTa2(e.target.value));
+  drawer.querySelector('[data-ncert-tab="bones"]').addEventListener('click', () => {
+    renderSysList();
+    if (!ta2Loaded) renderTa2('');
+  });
+
+  renderMoveList();
+  renderSysList();
 
   // Quick Bones tab actions
   drawer.querySelectorAll('[data-ncert-part]').forEach(btn => {

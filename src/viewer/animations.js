@@ -1,25 +1,15 @@
-// Procedural Biomechanical Animations on Real Static Z-Anatomy GLB Meshes
-// Builds a temporary lossless anatomical pivot rig computed directly from the
-// loaded bone world bounding boxes (Hip, Knee, Ankle, Shoulder, Elbow, Wrist,
-// Spine, Neck/Atlas, Ribcage & Sternum).
+// Procedural Biomechanical Engine executing all 1,000 movements & reflexes
+// directly on the genuine static Z-Anatomy / BodyParts3D skeletal + joint meshes.
 import * as THREE from 'three';
 import { getMeshRegistry } from './loadModel.js';
 import { isSkullPart } from '../data/ncert.js';
+import { getMovementById, MOVEMENTS_1000 } from '../data/movements1000.js';
 import { setSkullExplode, getSkullExplode, clearSkullRestCache } from './skullColors.js';
 
-export const ANIMATION_LIST = [
-  { id: 'walk', label: 'Walk', icon: '🚶', desc: 'Opposite arm & leg swing, knee flexion, pelvis bob & twist' },
-  { id: 'run', label: 'Run', icon: '🏃', desc: 'Faster stride, forward trunk lean, high knee lift & elbow pump' },
-  { id: 'wave', label: 'Hand Wave', icon: '👋', desc: 'Shoulder abduction (ball & socket) + elbow hinge wave' },
-  { id: 'squat', label: 'Squat', icon: '🏋️', desc: 'Hip & knee flexion, ankle dorsiflexion, arm balance raise' },
-  { id: 'jumpjack', label: 'Jumping Jack', icon: '⭐', desc: 'Symmetric arm & leg abduction with hop' },
-  { id: 'breathe', label: 'Breathing', icon: '🫁', desc: 'Bucket-handle rib expansion & pump-handle sternum rise' },
-  { id: 'head', label: 'Head Nod / Turn', icon: '🗣️', desc: 'Atlanto-occipital "Yes" nod & Atlas–Axis "No" pivot joint' },
-  { id: 'kick', label: 'Leg Kick', icon: '🦵', desc: 'Right hip flexion & knee hinge extension kick' }
-];
+export const ANIMATION_LIST = MOVEMENTS_1000.slice(0, 16);
 
 let rig = null;
-let activeAnim = null;
+let activeMovement = null;
 let playing = false;
 let speed = 1.0;
 let simTime = 0;
@@ -41,7 +31,8 @@ export function subscribeAnimation(cb) {
 
 export function getAnimationState() {
   return {
-    activeAnim,
+    activeAnim: activeMovement?.id || null,
+    activeMovement,
     playing,
     speed
   };
@@ -60,8 +51,24 @@ function getCenter(id) {
   return b ? b.getCenter(new THREE.Vector3()) : null;
 }
 
-function classifyBone(partId) {
+function classifyBone(partId, node) {
+  // Only bind skeletal bones & cleanly matching joint structures
+  const sys = node?.userData?.system;
+  if (sys && sys !== 'skeletal' && sys !== 'joints') return null;
+
   const side = partId.endsWith('.l') ? 'l' : partId.endsWith('.r') ? 'r' : null;
+  const low = partId.toLowerCase();
+
+  if (sys === 'joints') {
+    if (!side) return null;
+    if (/ankle|talocrural|tars|metatars|calcane|subtalar|toe|foot/.test(low)) return `ankle_${side}`;
+    if (/knee|patell|tibio|menisc|cruciate|fibul/.test(low)) return `knee_${side}`;
+    if (/hip|femoral|acetabul|iliofemoral|ischiofemoral|pubofemoral/.test(low)) return `hip_${side}`;
+    if (/wrist|carpal|metacarp|radiocarpal|hand|finger|thumb|palmar/.test(low)) return `wrist_${side}`;
+    if (/elbow|radioulnar|humeroradial|humeroulnar|annular ligament/.test(low)) return `elbow_${side}`;
+    if (/shoulder|glenohumeral|coracohumeral|acromioclavicular/.test(low)) return `shoulder_${side}`;
+    return null;
+  }
 
   if (side) {
     if (/^(Talus|Calcaneus|Navicular bone|Cuboid bone|Medial cuneiform bone|Intermediate cuneiform bone|Lateral cuneiform bone|Sesamoid bones of foot)\.[lr]$/.test(partId)) {
@@ -126,14 +133,11 @@ function buildRig(viewer) {
   if (rig) return rig;
   if (!viewer?.scene) return null;
 
-  // Ensure skull is assembled before binding meshes to the neck pivot
   if (getSkullExplode() > 0) {
     setSkullExplode(0, viewer);
   }
-
   viewer.scene.updateMatrixWorld(true);
 
-  // Measure real anatomical joint positions directly from Z-Anatomy bone bboxes
   const femurL = getBox('Femur.l');
   const femurR = getBox('Femur.r');
   const tibiaL = getBox('Tibia.l');
@@ -161,21 +165,17 @@ function buildRig(viewer) {
   const leftSign = hLC.x >= hRC.x ? 1 : -1;
   const frontSign = (sternum && t6 && sternum.z < t6.z) ? -1 : 1;
 
-  // Root at pelvis center
   const rootPos = sacrum.getCenter(new THREE.Vector3());
   rootPos.y = (femurL.max.y + femurR.max.y) * 0.5 + 0.04;
 
-  // Spine pivot at L5/Sacrum junction
   const spinePos = l5
     ? new THREE.Vector3(l5.getCenter(new THREE.Vector3()).x, l5.min.y, l5.getCenter(new THREE.Vector3()).z)
     : rootPos.clone().add(new THREE.Vector3(0, 0.09, 0));
 
-  // Neck pivot at Atlas (C1)
   const neckPos = atlas
     ? atlas.getCenter(new THREE.Vector3())
     : new THREE.Vector3(spinePos.x, Math.max(humerusL.max.y, humerusR.max.y) + 0.14, spinePos.z);
 
-  // Hip joint centers (top-medial portion of femur bbox = femoral head in acetabulum)
   const hipPos = (box, sideSign) => {
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -190,8 +190,6 @@ function buildRig(viewer) {
     const c = taBox ? taBox.getCenter(new THREE.Vector3()) : tBox.getCenter(new THREE.Vector3());
     return new THREE.Vector3(c.x, taBox ? taBox.max.y - 0.01 : tBox.min.y, c.z);
   };
-
-  // Shoulder joint centers (top-medial edge of humerus = humeral head in glenoid cavity)
   const shoulderPos = (box, sideSign) => {
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -264,10 +262,9 @@ function buildRig(viewer) {
     hip_r: hipR, knee_r: kneeR, ankle_r: ankleR
   };
 
-  // Reparent real skeletal meshes into pivots while preserving exact world transforms
   const saved = [];
   getMeshRegistry().forEach((node, partId) => {
-    const slot = classifyBone(partId);
+    const slot = classifyBone(partId, node);
     if (!slot || !pivots[slot] || !node.parent) return;
 
     saved.push({
@@ -280,26 +277,17 @@ function buildRig(viewer) {
     pivots[slot].attach(node);
   });
 
-  // Record base local positions of pivots for additive motion offsets
-  const restRootY = root.position.y;
-  const restSternumPos = sternumPivot.position.clone();
-
   rig = {
     holder: rootHolder,
     pivots,
     saved,
     leftSign,
     frontSign,
-    restRootY,
-    restSternumPos,
-    // Vector-derived exact biomechanical rotation axes:
-    // +angle around swingFwdAxis rotates a hanging limb FORWARD (toward front)
+    restRootPos: root.position.clone(),
+    restSternumPos: sternumPivot.position.clone(),
     swingFwdAxis: new THREE.Vector3(-frontSign, 0, 0),
-    // +angle around pitchFwdAxis pitches an upright head/torso FORWARD (chin down)
     pitchFwdAxis: new THREE.Vector3(frontSign, 0, 0),
-    // +angle around abductLeftAxis lifts LEFT limb OUT to the left
     abductLeftAxis: new THREE.Vector3(0, 0, leftSign),
-    // +angle around abductRightAxis lifts RIGHT limb OUT to the right
     abductRightAxis: new THREE.Vector3(0, 0, -leftSign),
     yawAxis: new THREE.Vector3(0, 1, 0)
   };
@@ -308,178 +296,589 @@ function buildRig(viewer) {
 
 function resetPivots(r) {
   Object.values(r.pivots).forEach(p => p.quaternion.identity());
-  r.pivots.root.position.y = r.restRootY;
+  r.pivots.root.position.copy(r.restRootPos);
   r.pivots.sternum.position.copy(r.restSternumPos);
 }
 
 const _q = new THREE.Quaternion();
 function rot(pivot, axis, angle) {
+  if (!angle) return;
   _q.setFromAxisAngle(axis, angle);
   pivot.quaternion.multiply(_q);
 }
 
-function applyPose(r, animId, t) {
+// Sharp spike pulse (0..1) mimicking real reflex arcs (tap -> instant jerk -> relax)
+function reflexPulse(t, period = 1.6) {
+  const u = ((t % period) + period) % period;
+  if (u < 0.14) return Math.sin((u / 0.14) * (Math.PI / 2));
+  if (u < 0.65) return Math.exp(-(u - 0.14) * 5.2);
+  return 0;
+}
+
+function sideWeights(side, t, freq = 1) {
+  if (side === 'l') return { l: 1, r: 0, sL: Math.sin(t), sR: 0 };
+  if (side === 'r') return { l: 0, r: 1, sL: 0, sR: Math.sin(t) };
+  if (side === 'alt') return { l: 1, r: 1, sL: Math.sin(t), sR: Math.sin(t + Math.PI * (freq < 0 ? -1 : 1)) };
+  return { l: 1, r: 1, sL: Math.sin(t), sR: Math.sin(t) };
+}
+
+function applyRecipe(r, recipe, rawT) {
   resetPivots(r);
   const { pivots: p, swingFwdAxis: sf, pitchFwdAxis: pf, abductLeftAxis: abL, abductRightAxis: abR, yawAxis: yw } = r;
+  const mode = recipe?.mode || 'walk';
+  const side = recipe?.side || 'both';
+  const amp = recipe?.amp ?? 1.0;
+  const freq = recipe?.freq ?? 1.0;
+  const lean = recipe?.lean ?? 0;
+  const sec = recipe?.secondary ?? 0;
+  const t = rawT * freq;
 
-  if (animId === 'walk') {
-    const w = t * 5.0;
+  // --- HEAD & NECK (Yes / No / Tilt / Circle / Combo) ---
+  if (mode === 'yesNod') {
+    const k = sec ? Math.sin(t * 4.4) * Math.max(0, Math.sin(t * 1.4)) : Math.sin(t * 3.2);
+    rot(p.neck, pf, lean + k * 0.36 * amp);
+  } else if (mode === 'noShake') {
+    rot(p.neck, yw, Math.sin(t * 3.8) * 0.56 * amp);
+  } else if (mode === 'headTurn') {
+    const dir = side === 'l' ? 1 : -1;
+    const k = (Math.sin(t * 2.1 - Math.PI / 2) + 1) * 0.5;
+    rot(p.neck, yw, dir * k * 0.72 * amp);
+    if (sec) rot(p.spine, yw, dir * k * 0.28 * sec * amp);
+  } else if (mode === 'headTilt') {
+    const k = side === 'alt' ? Math.sin(t * 2.2) : (side === 'l' ? 1 : -1) * (Math.sin(t * 2.2 - Math.PI / 2) + 1) * 0.5;
+    rot(p.neck, abL, k * 0.42 * amp);
+  } else if (mode === 'headCircle') {
+    const dir = side === 'l' ? -1 : 1;
+    rot(p.neck, pf, Math.sin(t * 2.2) * 0.28 * amp);
+    rot(p.neck, abL, dir * Math.cos(t * 2.2) * 0.28 * amp);
+  } else if (mode === 'headDiag') {
+    const dir = side === 'l' ? 1 : -1;
+    const k = (Math.sin(t * 2.4 - Math.PI / 2) + 1) * 0.5;
+    rot(p.neck, yw, dir * k * 0.48 * amp);
+    rot(p.neck, pf, lean * k * amp);
+  } else if (mode === 'headCombo') {
+    const phase = ((t % 6) + 6) % 6;
+    if (phase < 3) rot(p.neck, pf, Math.sin(phase * Math.PI * 1.33) * 0.35 * amp);
+    else rot(p.neck, yw, Math.sin((phase - 3) * Math.PI * 1.33) * 0.55 * amp);
+
+  // --- REFLEXES ---
+  } else if (mode === 'reflexKnee') {
+    const k = reflexPulse(t, 1.5);
+    if (side !== 'l') {
+      rot(p.hip_r, sf, 0.72);
+      rot(p.knee_r, sf, -0.92 + k * 0.88 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.hip_l, sf, 0.72);
+      rot(p.knee_l, sf, -0.92 + k * 0.88 * amp);
+    }
+    p.root.position.y = r.restRootPos.y - 0.14;
+  } else if (mode === 'reflexAnkle') {
+    const k = reflexPulse(t, 1.5);
+    if (side !== 'l') rot(p.ankle_r, sf, -k * 0.65 * amp);
+    if (side !== 'r') rot(p.ankle_l, sf, -k * 0.65 * amp);
+  } else if (mode === 'reflexBiceps') {
+    const k = reflexPulse(t, 1.4);
+    if (side !== 'l') {
+      rot(p.shoulder_r, sf, 0.25);
+      rot(p.elbow_r, sf, 0.35 + k * 1.15 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.shoulder_l, sf, 0.25);
+      rot(p.elbow_l, sf, 0.35 + k * 1.15 * amp);
+    }
+  } else if (mode === 'reflexTriceps') {
+    const k = reflexPulse(t, 1.4);
+    if (side !== 'l') {
+      rot(p.shoulder_r, sf, 0.55);
+      rot(p.elbow_r, sf, 1.35 - k * 1.1 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.shoulder_l, sf, 0.55);
+      rot(p.elbow_l, sf, 1.35 - k * 1.1 * amp);
+    }
+  } else if (mode === 'reflexWithdrawHand') {
+    const k = reflexPulse(t, 1.8);
+    if (side !== 'l') {
+      rot(p.shoulder_r, sf, 0.9 - k * 1.15 * amp);
+      rot(p.elbow_r, sf, 0.15 + k * 1.55 * amp);
+      rot(p.spine, yw, k * 0.2 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.shoulder_l, sf, 0.9 - k * 1.15 * amp);
+      rot(p.elbow_l, sf, 0.15 + k * 1.55 * amp);
+      rot(p.spine, yw, -k * 0.2 * amp);
+    }
+  } else if (mode === 'reflexWithdrawFoot') {
+    const k = reflexPulse(t, 1.8);
+    if (side === 'r') {
+      rot(p.hip_r, sf, k * 1.05 * amp);
+      rot(p.knee_r, sf, -k * 1.25 * amp);
+      rot(p.ankle_r, sf, k * 0.35 * amp);
+      rot(p.spine, pf, k * 0.12 * amp);
+    } else {
+      rot(p.hip_l, sf, k * 1.05 * amp);
+      rot(p.knee_l, sf, -k * 1.25 * amp);
+      rot(p.ankle_l, sf, k * 0.35 * amp);
+      rot(p.spine, pf, k * 0.12 * amp);
+    }
+  } else if (mode === 'reflexCrossed') {
+    const k = reflexPulse(t, 2.0);
+    if (side === 'r') {
+      rot(p.hip_r, sf, k * 1.0 * amp);
+      rot(p.knee_r, sf, -k * 1.3 * amp);
+      rot(p.hip_l, sf, -k * 0.25 * amp);
+      rot(p.knee_l, sf, k * 0.05);
+      rot(p.shoulder_l, abL, k * 0.65 * amp);
+      rot(p.shoulder_r, abR, k * 0.45 * amp);
+    } else {
+      rot(p.hip_l, sf, k * 1.0 * amp);
+      rot(p.knee_l, sf, -k * 1.3 * amp);
+      rot(p.hip_r, sf, -k * 0.25 * amp);
+      rot(p.shoulder_r, abR, k * 0.65 * amp);
+      rot(p.shoulder_l, abL, k * 0.45 * amp);
+    }
+  } else if (mode === 'reflexStartle') {
+    const k = reflexPulse(t, 2.0);
+    rot(p.shoulder_l, abL, k * 1.65 * amp);
+    rot(p.shoulder_r, abR, k * 1.65 * amp);
+    rot(p.elbow_l, sf, k * 0.85 * amp);
+    rot(p.elbow_r, sf, k * 0.85 * amp);
+    rot(p.knee_l, sf, -k * 0.35 * amp);
+    rot(p.knee_r, sf, -k * 0.35 * amp);
+    rot(p.spine, pf, k * 0.25 * amp);
+    p.root.position.y = r.restRootPos.y - k * 0.08 * amp;
+  } else if (mode === 'reflexParachute') {
+    const k = reflexPulse(t, 2.1);
+    rot(p.spine, pf, k * 0.45 * amp);
+    rot(p.shoulder_l, sf, k * 1.55 * amp);
+    rot(p.shoulder_r, sf, k * 1.55 * amp);
+    rot(p.shoulder_l, abL, k * 0.3 * amp);
+    rot(p.shoulder_r, abR, k * 0.3 * amp);
+    rot(p.neck, pf, -k * 0.35 * amp);
+  } else if (mode === 'reflexRighting') {
+    const dir = side === 'l' ? 1 : -1;
+    const k = Math.sin(t * 2.1);
+    rot(p.root, abL, dir * k * 0.18 * amp);
+    rot(p.neck, abL, -dir * k * 0.26 * amp);
+    rot(p.shoulder_l, abL, Math.max(0, -dir * k) * 0.5 * amp);
+    rot(p.shoulder_r, abR, Math.max(0, dir * k) * 0.5 * amp);
+  } else if (mode === 'reflexSneeze' || mode === 'cough') {
+    const u = ((t % 2.4) + 2.4) % 2.4;
+    if (u < 0.8) {
+      const k = u / 0.8;
+      rot(p.spine, pf, -k * 0.28 * amp);
+      rot(p.neck, pf, -k * 0.22 * amp);
+      rot(p.rib_l, abL, k * 0.11 * amp);
+      rot(p.rib_r, abR, k * 0.11 * amp);
+      p.sternum.position.y = r.restSternumPos.y + k * 0.025 * amp;
+    } else if (u < 1.35) {
+      const k = Math.sin(((u - 0.8) / 0.55) * Math.PI);
+      const mult = mode === 'reflexSneeze' ? 1.0 : 0.65;
+      rot(p.spine, pf, k * 0.55 * mult * amp);
+      rot(p.neck, pf, k * 0.42 * mult * amp);
+      rot(p.shoulder_l, sf, k * 0.6 * mult * amp);
+      rot(p.shoulder_r, sf, k * 0.6 * mult * amp);
+      rot(p.elbow_l, sf, k * 1.1 * mult * amp);
+      rot(p.elbow_r, sf, k * 1.1 * mult * amp);
+    }
+  } else if (mode === 'reflexHiccup') {
+    const k = reflexPulse(t, 1.3);
+    p.sternum.position.y = r.restSternumPos.y + k * 0.03 * amp;
+    rot(p.rib_l, abL, k * 0.1 * amp);
+    rot(p.rib_r, abR, k * 0.1 * amp);
+    rot(p.spine, pf, -k * 0.12 * amp);
+    rot(p.neck, pf, -k * 0.1 * amp);
+  } else if (mode === 'reflexDuck') {
+    const k = reflexPulse(t, 1.9);
+    rot(p.spine, pf, k * 0.42 * amp);
+    rot(p.hip_l, sf, k * 0.55 * amp);
+    rot(p.hip_r, sf, k * 0.55 * amp);
+    rot(p.knee_l, sf, -k * 0.72 * amp);
+    rot(p.knee_r, sf, -k * 0.72 * amp);
+    rot(p.shoulder_l, sf, k * 1.2 * amp);
+    rot(p.shoulder_r, sf, k * 1.2 * amp);
+    rot(p.elbow_l, sf, k * 1.6 * amp);
+    rot(p.elbow_r, sf, k * 1.6 * amp);
+    p.root.position.y = r.restRootPos.y - k * 0.16 * amp;
+
+  // --- LOCOMOTION ---
+  } else if (mode === 'walk' || mode === 'march') {
+    const w = t * (mode === 'march' ? 4.4 : 5.0);
     const s = Math.sin(w);
     const c = Math.cos(w);
+    const lift = mode === 'march' ? 1.55 : 1.0;
+    const limpR = (side === 'r' && sec) ? 0.55 : 1.0;
+    const limpL = (side === 'l' && sec) ? 0.55 : 1.0;
 
-    // Opposite hip swing
-    const lHip = s * 0.44;
-    const rHip = -s * 0.44;
-    rot(p.hip_l, sf, lHip);
-    rot(p.hip_r, sf, rHip);
-
-    // Knee bends backward (-) on swing recovery phase
-    const lKnee = -Math.max(0, c * 0.65 + 0.14);
-    const rKnee = -Math.max(0, -c * 0.65 + 0.14);
-    rot(p.knee_l, sf, lKnee);
-    rot(p.knee_r, sf, rKnee);
-
-    // Ankle dorsiflexion / plantarflexion
-    rot(p.ankle_l, sf, Math.sin(w - 0.5) * 0.22);
-    rot(p.ankle_r, sf, Math.sin(w + Math.PI - 0.5) * 0.22);
-
-    // Counter-swinging arms + slight forward elbow flexion
-    rot(p.shoulder_l, sf, -s * 0.46);
-    rot(p.shoulder_r, sf, s * 0.46);
-    rot(p.elbow_l, sf, 0.25 + Math.max(0, -s) * 0.35);
-    rot(p.elbow_r, sf, 0.25 + Math.max(0, s) * 0.35);
-
-    // Subtle pelvis bounce, trunk twist & gentle head counter-stabilization
-    p.root.position.y = r.restRootY + Math.abs(s) * 0.032 - 0.012;
-    rot(p.root, yw, s * 0.08);
-    rot(p.spine, yw, -s * 0.14);
-    rot(p.neck, yw, s * 0.06);
-  } else if (animId === 'run') {
+    rot(p.spine, pf, lean);
+    rot(p.hip_l, sf, s * 0.44 * amp * lift * limpL);
+    rot(p.hip_r, sf, -s * 0.44 * amp * lift * limpR);
+    rot(p.knee_l, sf, -Math.max(0, c * 0.65 + 0.14) * amp * (mode === 'march' ? 1.35 : 1));
+    rot(p.knee_r, sf, -Math.max(0, -c * 0.65 + 0.14) * amp * (mode === 'march' ? 1.35 : 1));
+    rot(p.ankle_l, sf, Math.sin(w - 0.5) * 0.22 + (sec < 0 ? sec : 0));
+    rot(p.ankle_r, sf, Math.sin(w + Math.PI - 0.5) * 0.22 + (sec < 0 ? sec : 0));
+    rot(p.shoulder_l, sf, -s * 0.46 * amp * lift);
+    rot(p.shoulder_r, sf, s * 0.46 * amp * lift);
+    rot(p.elbow_l, sf, 0.25 + Math.max(0, -s) * 0.35 + (sec > 0 ? sec * 0.4 : 0));
+    rot(p.elbow_r, sf, 0.25 + Math.max(0, s) * 0.35 + (sec > 0 ? sec * 0.4 : 0));
+    p.root.position.y = r.restRootPos.y + Math.abs(s) * 0.032 * amp - 0.012;
+    rot(p.root, yw, s * 0.08 * amp);
+    rot(p.spine, yw, -s * 0.14 * amp);
+    rot(p.neck, yw, s * 0.06 * amp);
+  } else if (mode === 'run') {
     const w = t * 8.5;
     const s = Math.sin(w);
     const c = Math.cos(w);
-
-    rot(p.spine, pf, 0.18);
+    rot(p.spine, pf, 0.18 + lean);
     rot(p.neck, pf, -0.14);
-
-    rot(p.hip_l, sf, s * 0.78 + 0.12);
-    rot(p.hip_r, sf, -s * 0.78 + 0.12);
-    rot(p.knee_l, sf, -(0.28 + Math.max(0, c) * 1.15));
-    rot(p.knee_r, sf, -(0.28 + Math.max(0, -c) * 1.15));
+    rot(p.hip_l, sf, s * 0.78 * amp + 0.12);
+    rot(p.hip_r, sf, -s * 0.78 * amp + 0.12);
+    rot(p.knee_l, sf, -(0.28 + Math.max(0, c) * (1.15 + sec * 0.45)) * amp);
+    rot(p.knee_r, sf, -(0.28 + Math.max(0, -c) * (1.15 + sec * 0.45)) * amp);
     rot(p.ankle_l, sf, Math.sin(w - 0.4) * 0.3);
     rot(p.ankle_r, sf, Math.sin(w + Math.PI - 0.4) * 0.3);
-
-    // Pumping elbows bent near ~90°
-    rot(p.shoulder_l, sf, -s * 0.85);
-    rot(p.shoulder_r, sf, s * 0.85);
+    rot(p.shoulder_l, sf, -s * 0.85 * amp);
+    rot(p.shoulder_r, sf, s * 0.85 * amp);
     rot(p.elbow_l, sf, 1.35 + Math.max(0, -s) * 0.25);
     rot(p.elbow_r, sf, 1.35 + Math.max(0, s) * 0.25);
+    p.root.position.y = r.restRootPos.y + Math.abs(s) * 0.075 * amp - 0.025;
+    rot(p.root, yw, s * 0.11 * amp);
+    rot(p.spine, yw, -s * 0.2 * amp);
+  } else if (mode === 'sideStep') {
+    const k = (Math.sin(t * 4.2) + 1) * 0.5;
+    const dir = side === 'alt' ? Math.sin(t * 2.1) : (side === 'l' ? -1 : 1) * k;
+    p.root.position.x = r.restRootPos.x + r.leftSign * dir * 0.14 * amp;
+    p.root.position.y = r.restRootPos.y + Math.abs(Math.sin(t * 4.2)) * 0.03 * amp;
+    rot(p.hip_l, abL, k * 0.36 * amp);
+    rot(p.hip_r, abR, k * 0.36 * amp);
+    rot(p.shoulder_l, abL, 0.25 + k * 0.5 * amp);
+    rot(p.shoulder_r, abR, 0.25 + k * 0.5 * amp);
+  } else if (mode === 'hop') {
+    const k = Math.max(0, Math.sin(t * 6.0));
+    p.root.position.y = r.restRootPos.y + k * 0.11 * amp;
+    if (side === 'r') {
+      rot(p.hip_l, sf, 0.55);
+      rot(p.knee_l, sf, -1.1);
+      rot(p.knee_r, sf, -k * 0.22);
+    } else if (side === 'l') {
+      rot(p.hip_r, sf, 0.55);
+      rot(p.knee_r, sf, -1.1);
+      rot(p.knee_l, sf, -k * 0.22);
+    } else {
+      const s = Math.sin(t * 3.0);
+      rot(p.hip_l, sf, Math.max(0, s) * 0.9 * amp);
+      rot(p.hip_r, sf, Math.max(0, -s) * 0.9 * amp);
+      rot(p.knee_l, sf, -Math.max(0, s) * 0.95 * amp);
+      rot(p.knee_r, sf, -Math.max(0, -s) * 0.95 * amp);
+    }
+    rot(p.shoulder_l, sf, k * 0.65 * amp);
+    rot(p.shoulder_r, sf, k * 0.65 * amp);
 
-    p.root.position.y = r.restRootY + Math.abs(s) * 0.075 - 0.025;
-    rot(p.root, yw, s * 0.11);
-    rot(p.spine, yw, -s * 0.2);
-  } else if (animId === 'wave') {
+  // --- UPPER LIMB ---
+  } else if (mode === 'wave') {
     const w = t * 5.6;
-    // Raise right arm outward & upward, wave forearm side to side
-    rot(p.shoulder_r, abR, 2.05);
-    rot(p.elbow_r, abR, 0.75 + Math.sin(w) * 0.45);
-    rot(p.wrist_r, abR, Math.sin(w - 0.3) * 0.25);
-    // Gentle relaxed left arm & slight head tilt
-    rot(p.shoulder_l, abL, 0.12);
-    rot(p.elbow_l, sf, 0.15);
-    rot(p.neck, yw, 0.12 * Math.sin(t * 1.6));
-  } else if (animId === 'squat') {
-    const depth = (Math.sin(t * 2.2 - Math.PI / 2) + 1) * 0.5; // 0..1 smooth
+    if (side !== 'l') {
+      rot(p.shoulder_r, abR, 2.05);
+      rot(p.elbow_r, abR, 0.75 + Math.sin(w) * 0.45 * amp);
+      rot(p.wrist_r, abR, Math.sin(w - 0.3) * 0.25 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.shoulder_l, abL, 2.05);
+      rot(p.elbow_l, abL, 0.75 + Math.sin(w + 0.5) * 0.45 * amp);
+      rot(p.wrist_l, abL, Math.sin(w + 0.2) * 0.25 * amp);
+    }
+    rot(p.neck, yw, 0.1 * Math.sin(t * 1.6));
+  } else if (mode === 'armRaise') {
+    const w = sideWeights(side, t * 2.5, freq);
+    if (w.l) rot(p.shoulder_l, sf, ((w.sL + 1) * 0.5) * 1.75 * amp);
+    if (w.r) rot(p.shoulder_r, sf, ((w.sR + 1) * 0.5) * 1.75 * amp);
+    if (sec) {
+      if (w.l) rot(p.elbow_l, sf, sec * 0.7);
+      if (w.r) rot(p.elbow_r, sf, sec * 0.7);
+    }
+  } else if (mode === 'armAbduct') {
+    const w = sideWeights(side, t * 2.6, freq);
+    if (w.l) rot(p.shoulder_l, abL, ((w.sL + 1) * 0.5) * 1.85 * amp);
+    if (w.r) rot(p.shoulder_r, abR, ((w.sR + 1) * 0.5) * 1.85 * amp);
+    if (sec) rot(p.spine, abL, Math.sin(t * 2.6) * 0.1 * sec);
+  } else if (mode === 'armCircle' || mode === 'swim') {
+    const sp = mode === 'swim' ? 3.8 : 2.8;
+    const w = t * sp;
+    if (side !== 'l') {
+      rot(p.shoulder_r, sf, w);
+      rot(p.shoulder_r, abR, 0.22 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.shoulder_l, sf, side === 'alt' ? w + Math.PI : w);
+      rot(p.shoulder_l, abL, 0.22 * amp);
+    }
+    if (mode === 'swim') rot(p.spine, yw, Math.sin(w) * 0.18 * amp);
+  } else if (mode === 'elbowFlex') {
+    const w = sideWeights(side, t * 3.0, freq);
+    if (w.l) rot(p.elbow_l, sf, ((w.sL + 1) * 0.5) * 1.95 * amp);
+    if (w.r) rot(p.elbow_r, sf, ((w.sR + 1) * 0.5) * 1.95 * amp);
+    if (sec) rot(p.neck, pf, 0.22 * sec);
+  } else if (mode === 'wristFlex') {
+    const w = sideWeights(side, t * 4.5, freq);
+    if (w.l) { rot(p.shoulder_l, sf, 0.55); rot(p.elbow_l, sf, 1.0); rot(p.wrist_l, sf, w.sL * 0.9 * amp); }
+    if (w.r) { rot(p.shoulder_r, sf, 0.55); rot(p.elbow_r, sf, 1.0); rot(p.wrist_r, sf, w.sR * 0.9 * amp); }
+  } else if (mode === 'punch' || mode === 'throw') {
+    const w = sideWeights(side, t * 5.2, freq);
+    if (w.r) {
+      const k = (w.sR + 1) * 0.5;
+      rot(p.shoulder_r, sf, (0.4 + k * (1.2 + lean)) * amp);
+      rot(p.elbow_r, sf, (1 - k) * 1.65 * amp);
+      if (side !== 'both') rot(p.spine, yw, k * 0.22 * amp);
+    }
+    if (w.l) {
+      const k = (w.sL + 1) * 0.5;
+      rot(p.shoulder_l, sf, (0.4 + k * (1.2 + lean)) * amp);
+      rot(p.elbow_l, sf, (1 - k) * 1.65 * amp);
+      if (side !== 'both') rot(p.spine, yw, -k * 0.22 * amp);
+    }
+  } else if (mode === 'row') {
+    const k = (Math.sin(t * 3.0) + 1) * 0.5;
+    if (side !== 'l') {
+      rot(p.shoulder_r, sf, 1.25 - k * 1.2 * amp);
+      rot(p.elbow_r, sf, k * 1.45 * amp);
+    }
+    if (side !== 'r') {
+      rot(p.shoulder_l, sf, 1.25 - k * 1.2 * amp);
+      rot(p.elbow_l, sf, k * 1.45 * amp);
+    }
+    rot(p.spine, pf, (1 - k) * 0.14 * amp);
+  } else if (mode === 'shrug') {
+    const k = (Math.sin(t * 3.2 - Math.PI / 2) + 1) * 0.5;
+    if (side !== 'l') rot(p.shoulder_r, abR, k * 0.32 * amp);
+    if (side !== 'r') rot(p.shoulder_l, abL, k * 0.32 * amp);
+    rot(p.neck, pf, k * 0.12);
+  } else if (mode === 'clap') {
+    const k = (Math.sin(t * 5.2) + 1) * 0.5;
+    rot(p.shoulder_l, sf, 1.35 + lean * 1.2);
+    rot(p.shoulder_r, sf, 1.35 + lean * 1.2);
+    rot(p.shoulder_l, abL, 0.12 + k * 0.72 * amp);
+    rot(p.shoulder_r, abR, 0.12 + k * 0.72 * amp);
+    rot(p.elbow_l, sf, 0.3 + sec * 0.4);
+    rot(p.elbow_r, sf, 0.3 + sec * 0.4);
+  } else if (mode === 'armSwing') {
+    const s = Math.sin(t * 3.4);
+    if (side !== 'l') { rot(p.shoulder_r, sf, s * 0.75 * amp); rot(p.elbow_r, sf, sec * 0.5); }
+    if (side !== 'r') { rot(p.shoulder_l, sf, -s * 0.75 * amp); rot(p.elbow_l, sf, sec * 0.5); }
+  } else if (mode === 'reach') {
+    const k = (Math.sin(t * 2.4 - Math.PI / 2) + 1) * 0.5;
+    if (side === 'r') { rot(p.shoulder_r, sf, k * 1.25 * amp); rot(p.shoulder_r, abL, k * 0.65 * amp); rot(p.spine, yw, k * 0.25 * amp); }
+    else { rot(p.shoulder_l, sf, k * 1.25 * amp); rot(p.shoulder_l, abR, k * 0.65 * amp); rot(p.spine, yw, -k * 0.25 * amp); }
+  } else if (mode === 'salute') {
+    const k = (Math.sin(t * 1.8 - Math.PI / 2) + 1) * 0.5;
+    rot(p.shoulder_r, abR, k * 1.35 * amp);
+    rot(p.shoulder_r, sf, k * 0.35);
+    rot(p.elbow_r, sf, k * 1.75 * amp);
+  } else if (mode === 'overheadPress') {
+    const k = (Math.sin(t * 2.6 - Math.PI / 2) + 1) * 0.5;
+    if (side !== 'l') { rot(p.shoulder_r, abR, (1.4 + k * 1.35) * amp); rot(p.elbow_r, abR, (1 - k) * 1.3); }
+    if (side !== 'r') { rot(p.shoulder_l, abL, (1.4 + k * 1.35) * amp); rot(p.elbow_l, abL, (1 - k) * 1.3); }
+
+  // --- LOWER LIMB ---
+  } else if (mode === 'kick' || mode === 'kickBack') {
+    const dir = mode === 'kickBack' ? -1 : 1;
+    const w = sideWeights(side, t * 3.0, freq);
+    if (w.r) {
+      const k = Math.pow((w.sR + 1) * 0.5, 1.3);
+      rot(p.hip_r, sf, dir * k * 1.05 * amp);
+      if (dir > 0) rot(p.knee_r, sf, -(1 - k) * 0.5 * k);
+      rot(p.shoulder_l, sf, dir * k * 0.48 * amp);
+    }
+    if (w.l) {
+      const k = Math.pow((w.sL + 1) * 0.5, 1.3);
+      rot(p.hip_l, sf, dir * k * 1.05 * amp);
+      if (dir > 0) rot(p.knee_l, sf, -(1 - k) * 0.5 * k);
+      rot(p.shoulder_r, sf, dir * k * 0.48 * amp);
+    }
+  } else if (mode === 'legAbduct') {
+    const w = sideWeights(side, t * 2.6, freq);
+    if (w.l) rot(p.hip_l, abL, ((w.sL + 1) * 0.5) * 0.72 * amp);
+    if (w.r) rot(p.hip_r, abR, ((w.sR + 1) * 0.5) * 0.72 * amp);
+  } else if (mode === 'legSwing') {
+    const s = Math.sin(t * 2.8);
+    if (side !== 'l') rot(p.hip_r, sf, s * 0.68 * amp);
+    if (side !== 'r') rot(p.hip_l, sf, (side === 'alt' ? -s : s) * 0.68 * amp);
+  } else if (mode === 'kneeFlex') {
+    const w = sideWeights(side, t * 3.0, freq);
+    if (w.l) rot(p.knee_l, sf, -((w.sL + 1) * 0.5) * 1.65 * amp);
+    if (w.r) rot(p.knee_r, sf, -((w.sR + 1) * 0.5) * 1.65 * amp);
+  } else if (mode === 'kneeLift') {
+    const w = sideWeights(side, t * 3.2, freq);
+    if (w.l) {
+      const k = (w.sL + 1) * 0.5;
+      rot(p.hip_l, sf, k * 1.25 * amp);
+      rot(p.knee_l, sf, -k * 1.35 * amp);
+    }
+    if (w.r) {
+      const k = (w.sR + 1) * 0.5;
+      rot(p.hip_r, sf, k * 1.25 * amp);
+      rot(p.knee_r, sf, -k * 1.35 * amp);
+    }
+  } else if (mode === 'ankleFlex') {
+    const w = sideWeights(side, t * 3.6, freq);
+    if (w.l) rot(p.ankle_l, sf, w.sL * 0.45 * amp);
+    if (w.r) rot(p.ankle_r, sf, w.sR * 0.45 * amp);
+  } else if (mode === 'squat' || mode === 'jumpSquat') {
+    const depth = (Math.sin(t * 2.2 - Math.PI / 2) + 1) * 0.5 * Math.min(1.15, amp);
     rot(p.hip_l, sf, depth * 1.12);
     rot(p.hip_r, sf, depth * 1.12);
+    if (sec) { rot(p.hip_l, abL, sec * 0.5); rot(p.hip_r, abR, sec * 0.5); }
     rot(p.knee_l, sf, -depth * 1.25);
     rot(p.knee_r, sf, -depth * 1.25);
     rot(p.ankle_l, sf, depth * 0.35);
     rot(p.ankle_r, sf, depth * 0.35);
     rot(p.spine, pf, depth * 0.35);
     rot(p.neck, pf, -depth * 0.28);
-    // Arms raise forward for balance
-    rot(p.shoulder_l, sf, depth * 1.45);
-    rot(p.shoulder_r, sf, depth * 1.45);
-    p.root.position.y = r.restRootY - depth * 0.28;
-  } else if (animId === 'jumpjack') {
+    rot(p.shoulder_l, sf, depth * (1.45 + lean * 1.1));
+    rot(p.shoulder_r, sf, depth * (1.45 + lean * 1.1));
+    const hop = mode === 'jumpSquat' ? Math.max(0, -Math.sin(t * 2.2 - Math.PI / 2)) * 0.14 : 0;
+    p.root.position.y = r.restRootPos.y - depth * 0.28 + hop;
+  } else if (mode === 'lunge') {
+    const k = (Math.sin(t * 2.2 - Math.PI / 2) + 1) * 0.5;
+    const isL = side === 'l' || (side === 'alt' && Math.sin(t * 1.1) < 0);
+    if (isL) {
+      rot(p.hip_l, sf, k * 1.05 * amp);
+      rot(p.knee_l, sf, -k * 1.15 * amp);
+      rot(p.hip_r, sf, -k * 0.5 * amp);
+      rot(p.knee_r, sf, -k * 0.75 * amp);
+    } else {
+      rot(p.hip_r, sf, k * 1.05 * amp);
+      rot(p.knee_r, sf, -k * 1.15 * amp);
+      rot(p.hip_l, sf, -k * 0.5 * amp);
+      rot(p.knee_l, sf, -k * 0.75 * amp);
+    }
+    p.root.position.y = r.restRootPos.y - k * 0.18 * amp;
+  } else if (mode === 'deadlift') {
+    const k = (Math.sin(t * 2.0 - Math.PI / 2) + 1) * 0.5;
+    rot(p.spine, pf, k * 0.95 * amp);
+    rot(p.neck, pf, -k * 0.45 * amp);
+    rot(p.hip_l, sf, -k * 0.2 * amp);
+    rot(p.hip_r, sf, -k * 0.2 * amp);
+    rot(p.knee_l, sf, -k * 0.22 * amp);
+    rot(p.knee_r, sf, -k * 0.22 * amp);
+    rot(p.shoulder_l, sf, -k * (0.25 + sec * 0.4));
+    rot(p.shoulder_r, sf, -k * (0.25 + sec * 0.4));
+  } else if (mode === 'cycle') {
+    const w = t * 4.6;
+    if (side !== 'l') {
+      rot(p.hip_r, sf, 0.55 + Math.sin(w) * 0.55 * amp);
+      rot(p.knee_r, sf, -(0.65 + Math.cos(w) * 0.55) * amp);
+    }
+    if (side !== 'r') {
+      rot(p.hip_l, sf, 0.55 + Math.sin(w + Math.PI) * 0.55 * amp);
+      rot(p.knee_l, sf, -(0.65 + Math.cos(w + Math.PI) * 0.55) * amp);
+    }
+  } else if (mode === 'legCircle') {
+    const dir = side === 'l' ? -1 : 1;
+    const w = t * 2.6;
+    if (side !== 'l') {
+      rot(p.hip_r, sf, Math.sin(w) * 0.45 * amp);
+      rot(p.hip_r, abR, dir * (Math.cos(w) * 0.35 + 0.35) * amp);
+    } else {
+      rot(p.hip_l, sf, Math.sin(w) * 0.45 * amp);
+      rot(p.hip_l, abL, -dir * (Math.cos(w) * 0.35 + 0.35) * amp);
+    }
+
+  // --- SPINE, THORAX, BREATH & FULL BODY ---
+  } else if (mode === 'jumpjack') {
     const k = (Math.sin(t * 4.8 - Math.PI / 2) + 1) * 0.5;
-    rot(p.shoulder_l, abL, 0.1 + k * 2.65);
-    rot(p.shoulder_r, abR, 0.1 + k * 2.65);
+    rot(p.shoulder_l, abL, 0.1 + k * 2.65 * Math.min(1.15, amp));
+    rot(p.shoulder_r, abR, 0.1 + k * 2.65 * Math.min(1.15, amp));
     rot(p.elbow_l, sf, 0.12);
     rot(p.elbow_r, sf, 0.12);
-    rot(p.hip_l, abL, k * 0.42);
-    rot(p.hip_r, abR, k * 0.42);
-    rot(p.knee_l, sf, -k * 0.08);
-    rot(p.knee_r, sf, -k * 0.08);
-    p.root.position.y = r.restRootY + Math.sin(k * Math.PI) * 0.09;
-  } else if (animId === 'breathe') {
+    rot(p.hip_l, abL, k * 0.42 * amp);
+    rot(p.hip_r, abR, k * 0.42 * amp);
+    p.root.position.y = r.restRootPos.y + Math.sin(k * Math.PI) * 0.09 * amp;
+  } else if (mode === 'breathe') {
     const inhale = (Math.sin(t * 1.9 - Math.PI / 2) + 1) * 0.5;
-    // Bucket-handle bilateral rib elevation + outward swing
-    rot(p.rib_l, abL, inhale * 0.095);
-    rot(p.rib_r, abR, inhale * 0.095);
-    rot(p.rib_l, pf, -inhale * 0.07);
-    rot(p.rib_r, pf, -inhale * 0.07);
-    // Pump-handle sternum lift & forward shift
+    rot(p.rib_l, abL, inhale * 0.095 * amp);
+    rot(p.rib_r, abR, inhale * 0.095 * amp);
+    rot(p.rib_l, pf, -inhale * 0.07 * amp);
+    rot(p.rib_r, pf, -inhale * 0.07 * amp);
     p.sternum.position.set(
       r.restSternumPos.x,
-      r.restSternumPos.y + inhale * 0.022,
-      r.restSternumPos.z + r.frontSign * inhale * 0.028
+      r.restSternumPos.y + inhale * 0.022 * amp,
+      r.restSternumPos.z + r.frontSign * inhale * 0.028 * amp
     );
-    // Subtle shoulder rise on deep inhale
-    rot(p.shoulder_l, abL, inhale * 0.045);
-    rot(p.shoulder_r, abR, inhale * 0.045);
-  } else if (animId === 'head') {
-    const phase = t % 6.0;
-    if (phase < 3.0) {
-      // "Yes" nod (Atlanto-occipital condyloid joint)
-      rot(p.neck, pf, Math.sin(phase * Math.PI * 1.33) * 0.36);
-    } else {
-      // "No" rotation (Atlas–Axis pivot joint!)
-      rot(p.neck, yw, Math.sin((phase - 3.0) * Math.PI * 1.33) * 0.58);
+    rot(p.shoulder_l, abL, inhale * (0.045 + sec * 0.14) * amp);
+    rot(p.shoulder_r, abR, inhale * (0.045 + sec * 0.14) * amp);
+  } else if (mode === 'trunkBend') {
+    const k = (Math.sin(t * 1.8 - Math.PI / 2) + 1) * 0.5;
+    const dir = lean < 0 ? -1 : 1;
+    rot(p.spine, pf, dir * k * 0.65 * amp);
+    rot(p.neck, pf, dir * k * 0.25 * amp);
+    rot(p.shoulder_l, sf, dir < 0 ? k * 0.8 : k * 0.6);
+    rot(p.shoulder_r, sf, dir < 0 ? k * 0.8 : k * 0.6);
+  } else if (mode === 'trunkSide') {
+    const k = side === 'alt' ? Math.sin(t * 2.0) : (side === 'l' ? 1 : -1) * (Math.sin(t * 2.0 - Math.PI / 2) + 1) * 0.5;
+    rot(p.spine, abL, k * 0.42 * amp);
+    rot(p.shoulder_l, abL, Math.max(0, -k) * 0.9);
+    rot(p.shoulder_r, abR, Math.max(0, k) * 0.9);
+  } else if (mode === 'trunkTwist') {
+    const k = side === 'alt' ? Math.sin(t * 2.4) : (side === 'l' ? 1 : -1) * (Math.sin(t * 2.4 - Math.PI / 2) + 1) * 0.5;
+    rot(p.spine, yw, k * 0.62 * amp);
+    rot(p.neck, yw, k * 0.25 * amp);
+    if (sec) {
+      rot(p.shoulder_l, sf, 0.85 * sec);
+      rot(p.shoulder_r, sf, 0.85 * sec);
     }
-  } else if (animId === 'kick') {
-    const cycle = (Math.sin(t * 3.0 - Math.PI / 2) + 1) * 0.5;
-    const snap = Math.pow(cycle, 1.35);
-    rot(p.hip_r, sf, snap * 1.05);
-    rot(p.knee_r, sf, -(1 - snap) * 0.72 * cycle);
-    rot(p.ankle_r, sf, -snap * 0.25);
-    // Counter-balance left leg & arms
-    rot(p.hip_l, sf, -snap * 0.12);
-    rot(p.spine, pf, -snap * 0.12);
-    rot(p.shoulder_l, sf, snap * 0.55);
-    rot(p.shoulder_r, sf, -snap * 0.35);
-    rot(p.elbow_l, sf, 0.35);
-    rot(p.elbow_r, sf, 0.35);
+  } else if (mode === 'hipCircle') {
+    const dir = side === 'l' ? -1 : 1;
+    const w = t * 2.8;
+    p.root.position.x = r.restRootPos.x + Math.cos(w) * 0.08 * amp;
+    p.root.position.z = r.restRootPos.z + dir * Math.sin(w) * 0.08 * amp;
+    rot(p.spine, abL, -Math.cos(w) * 0.16 * amp);
+    rot(p.spine, pf, -dir * Math.sin(w) * 0.14 * amp);
+  } else if (mode === 'catCow') {
+    const s = Math.sin(t * 2.2);
+    rot(p.spine, pf, s * 0.36 * amp);
+    rot(p.neck, pf, -s * 0.32 * amp);
+    rot(p.shoulder_l, abL, Math.max(0, -s) * 0.35);
+    rot(p.shoulder_r, abR, Math.max(0, -s) * 0.35);
+  } else if (mode === 'stretch') {
+    const k = (Math.sin(t * 1.6 - Math.PI / 2) + 1) * 0.5;
+    rot(p.shoulder_l, abL, k * 2.75 * amp);
+    rot(p.shoulder_r, abR, k * 2.75 * amp);
+    rot(p.spine, pf, -k * 0.22 * amp);
+    rot(p.rib_l, abL, k * 0.11 * amp);
+    rot(p.rib_r, abR, k * 0.11 * amp);
+  } else {
+    // Fallback smooth walk
+    applyRecipe(r, { mode: 'walk', amp, freq }, rawT);
   }
 }
 
 function tick(ts) {
-  if (!playing || !activeAnim || !rig || !boundViewer) {
+  if (!playing || !activeMovement || !rig || !boundViewer) {
     rafId = null;
     return;
   }
   const dt = lastFrameTs ? Math.min(0.05, (ts - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = ts;
   simTime += dt * speed;
-  applyPose(rig, activeAnim, simTime);
+  applyRecipe(rig, activeMovement.recipe, simTime);
   boundViewer.render();
   rafId = requestAnimationFrame(tick);
 }
 
-export function startAnimation(animId, viewer) {
+export function startMovement(movement, viewer) {
   boundViewer = viewer;
-  if (!viewer) return false;
+  if (!viewer || !movement) return false;
   const r = buildRig(viewer);
   if (!r) return false;
 
-  if (activeAnim !== animId) {
+  if (activeMovement?.id !== movement.id) {
     simTime = 0;
   }
-  activeAnim = animId;
+  activeMovement = movement;
   playing = true;
   lastFrameTs = 0;
-  applyPose(r, activeAnim, simTime);
+  applyRecipe(r, movement.recipe, simTime);
   viewer.render();
 
   if (rafId) cancelAnimationFrame(rafId);
@@ -488,8 +887,13 @@ export function startAnimation(animId, viewer) {
   return true;
 }
 
+export function startAnimation(animId, viewer) {
+  const m = typeof animId === 'object' ? animId : (getMovementById(animId) || MOVEMENTS_1000[0]);
+  return startMovement(m, viewer);
+}
+
 export function toggleAnimationPlay(viewer) {
-  if (!activeAnim) return;
+  if (!activeMovement) return;
   boundViewer = viewer || boundViewer;
   playing = !playing;
   if (playing) {
@@ -510,7 +914,7 @@ export function setAnimationSpeed(nextSpeed) {
 
 export function stopAndResetAnimation(viewer) {
   playing = false;
-  activeAnim = null;
+  activeMovement = null;
   simTime = 0;
   if (rafId) {
     cancelAnimationFrame(rafId);

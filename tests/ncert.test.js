@@ -96,3 +96,34 @@ describe('history Undo / Redo manager', () => {
     expect(redo()).toBe(false);
   });
 });
+
+import fs from 'node:fs';
+import { MOVEMENTS_1000, searchMovements } from '../src/data/movements1000.js';
+
+describe('1,000 movements catalog & TA2 dataset', () => {
+  it('contains exactly 1,000 unique named movements with valid recipes', () => {
+    expect(MOVEMENTS_1000.length).toBe(1000);
+    const ids = new Set(MOVEMENTS_1000.map(m => m.id));
+    const names = new Set(MOVEMENTS_1000.map(m => m.name));
+    expect(ids.size).toBe(1000);
+    expect(names.size).toBe(1000);
+    expect(MOVEMENTS_1000.every(m => m.recipe && m.recipe.mode)).toBe(true);
+  });
+
+  it('finds Yes movement, No movement, reflexes, walk, and run via search', () => {
+    expect(searchMovements('yes').total).toBeGreaterThan(5);
+    expect(searchMovements('no ').total).toBeGreaterThan(1);
+    expect(searchMovements('no movement').total).toBeGreaterThanOrEqual(1);
+    expect(searchMovements('knee-jerk', 'reflex').total).toBeGreaterThanOrEqual(2);
+    expect(searchMovements('sneeze', 'reflex').total).toBeGreaterThanOrEqual(1);
+    expect(searchMovements('walk', 'locomotion').total).toBeGreaterThan(10);
+    expect(searchMovements('run', 'locomotion').total).toBeGreaterThan(5);
+  });
+
+  it('ships complete Z-Anatomy TA2 terminology dataset (>7,000 entries)', () => {
+    const ta2 = JSON.parse(fs.readFileSync('public/data/ta2.json', 'utf8'));
+    expect(Array.isArray(ta2)).toBe(true);
+    expect(ta2.length).toBeGreaterThan(7000);
+    expect(ta2[0].length).toBe(3);
+  });
+});

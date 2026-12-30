@@ -15,6 +15,11 @@ export const PRESETS = [
     id: 'heart-vessels',
     label: { en: 'Heart and great vessels', it: 'Cuore e grandi vasi' },
     hash: 'sys=cardiovascular&cam=0,1.28,0.75,0,1.28,0'
+  },
+  {
+    id: 'all-7-systems',
+    label: { en: 'All 7 Systems (2,827)', it: 'Tutti i 7 sistemi (2.827)' },
+    hash: 'sys=skeletal,joints,muscular,cardiovascular,lymphatic,nervous,visceral&cam=0,0.88,2.9,0,0.88,0'
   }
 ];
 
