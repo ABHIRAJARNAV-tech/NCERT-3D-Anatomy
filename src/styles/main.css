@@ -1820,7 +1820,263 @@ body {
 }
 .ncert-skull-action:hover { background: var(--accent-hover); }
 
+/* Undo / Redo Header Buttons */
+.ncert-undo-btn {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+.ncert-undo-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Tabbed Drawer */
+.ncert-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.ncert-tab {
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ncert-tab:hover { color: var(--fg-primary); background: var(--bg-hover); }
+.ncert-tab.is-active {
+  background: var(--bg-primary);
+  color: var(--accent);
+  border-color: var(--border);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+.ncert-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ncert-tab-panel.hidden { display: none; }
+
+.ncert-pill.is-accent {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.ncert-pill.is-accent:hover { background: var(--accent-hover); }
+.ncert-pill:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Color Accordions */
+.ncert-accordion {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  padding: 6px 8px;
+}
+.ncert-accordion summary {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--fg-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+  list-style: none;
+}
+.ncert-accordion summary::-webkit-details-marker { display: none; }
+.ncert-accordion[open] summary { margin-bottom: 7px; }
+.ncert-focus-link {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--accent-dim);
+}
+.ncert-focus-link:hover { filter: brightness(0.95); }
+
+/* Multi-Bone Grouping */
+.ncert-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--fg-secondary);
+}
+.ncert-hint kbd {
+  padding: 1px 4px;
+  font-size: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  font-family: var(--font-mono);
+}
+.ncert-multi-summary {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.ncert-selected-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 82px;
+  overflow-y: auto;
+}
+.ncert-sel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: var(--accent-dim);
+  color: var(--fg-primary);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.ncert-sel-chip button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+}
+.ncert-input {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--fg-primary);
+  font-size: 12px;
+  font-family: inherit;
+}
+.ncert-input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+.ncert-swatch-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.ncert-color-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.ncert-color-dot.is-active {
+  border-color: var(--fg-primary);
+  transform: scale(1.1);
+}
+.ncert-groups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ncert-empty {
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  text-align: center;
+}
+.ncert-group-card {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ncert-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.ncert-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ncert-group-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--fg-secondary);
+}
+.ncert-group-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.ncert-group-actions button {
+  padding: 4px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--fg-primary);
+  cursor: pointer;
+}
+.ncert-group-actions button:hover { background: var(--bg-hover); }
+.ncert-group-actions button.is-on {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ncert-group-actions button.is-danger:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+/* Motion Animations Grid */
+.ncert-anim-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ncert-anim-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--fg-primary);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+.ncert-anim-card:hover { border-color: var(--accent); background: var(--bg-hover); transform: translateY(-1px); }
+.ncert-anim-card.is-active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.ncert-anim-icon { font-size: 20px; line-height: 1; }
+.ncert-anim-label { font-size: 12px; font-weight: 600; text-align: center; }
+
 @media (max-width: 640px) {
   .ncert-btn-label { display: none; }
   .ncert-header-btn { padding: 6px 8px; }
+  .ncert-drawer { width: min(300px, calc(100% - 16px)); right: 8px; }
 }

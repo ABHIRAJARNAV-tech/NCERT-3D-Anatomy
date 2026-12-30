@@ -28,7 +28,7 @@ function build(container) {
       <div class="callout-actions">
         <button type="button" class="callout-btn" data-callout="isolate"></button>
         <button type="button" class="callout-btn" data-callout="hide"></button>
-        <button type="button" class="callout-btn callout-close" data-callout="close" aria-label="Chiudi">&times;</button>
+        <button type="button" class="callout-btn callout-close" data-callout="close" aria-label="Close">&times;</button>
       </div>
     </div>
   `;

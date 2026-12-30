@@ -7,13 +7,23 @@ import { focusOnMesh } from './camera.js';
 import { showCallout, hideCallout } from '../ui/callout.js';
 import { loadDefinitions } from '../data/anatomy.js';
 import { getNcertInfo } from '../data/ncert.js';
+import { isMultiSelectMode, toggleMultiSelectedPart } from './boneGroups.js';
+import { recordAction } from '../state/history.js';
+
+const REGION_BTN_LABELS = {
+  skull: 'Color-Code All Skull Bones',
+  thorax: 'Color-Code Ribs & Spine',
+  upper: 'Color-Code Upper Limb',
+  lower: 'Color-Code Lower Limb'
+};
 
 function ncertCardMarkup(partId) {
   const n = getNcertInfo(partId);
   if (!n) return '';
   const swatch = n.color ? `<span class="ncert-swatch" style="background:${n.color}"></span>` : '';
-  const skullBtn = n.isSkull
-    ? `<button type="button" class="ncert-skull-action" data-ncert-skull-btn>Color-Code All Skull Bones</button>`
+  const regionKey = n.isSkull ? 'skull' : n.region;
+  const regionBtn = regionKey && REGION_BTN_LABELS[regionKey]
+    ? `<button type="button" class="ncert-skull-action" data-ncert-region-btn="${regionKey}">${REGION_BTN_LABELS[regionKey]}</button>`
     : '';
   return `
     <div class="ncert-card">
@@ -25,7 +35,7 @@ function ncertCardMarkup(partId) {
       <div class="ncert-row"><span>Count:</span> ${escapeHtml(n.count)}</div>
       <div class="ncert-row"><span>Joint:</span> ${escapeHtml(n.joint)}</div>
       <div class="ncert-note">${escapeHtml(n.note)}</div>
-      ${skullBtn}
+      ${regionBtn}
     </div>
   `;
 }
@@ -145,8 +155,18 @@ function onClick(event) {
 
   const structure = pickAt(event, viewer);
   if (structure) {
-    selectPart(structure.userData.partId, viewer);
+    const partId = structure.userData.partId;
+    if (event.shiftKey || isMultiSelectMode()) {
+      recordAction('Toggle bone selection');
+      toggleMultiSelectedPart(partId, viewer);
+      window.dispatchEvent(new CustomEvent('ncert:open-groups-tab'));
+      return;
+    }
+    recordAction(`Select ${partId}`);
+    selectPart(partId, viewer);
   } else {
+    if (isMultiSelectMode()) return;
+    if (state.selectedPart) recordAction('Deselect');
     // Clicked on background - deselect
     deselectPart();
   }
@@ -365,10 +385,11 @@ function showInfoPanel(partData) {
     <div class="structure-description" data-definition>${escapeHtml(translate('loading_definition', lang))}</div>
   `;
 
-  const colorBtn = structureInfo.querySelector('[data-ncert-skull-btn]');
-  if (colorBtn) {
-    colorBtn.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('ncert:toggle-skull-color', { detail: { forceOn: true, focus: true } }));
+  const regionBtn = structureInfo.querySelector('[data-ncert-region-btn]');
+  if (regionBtn) {
+    regionBtn.addEventListener('click', () => {
+      const region = regionBtn.dataset.ncertRegionBtn;
+      window.dispatchEvent(new CustomEvent('ncert:toggle-region-color', { detail: { region, forceOn: true, focus: true } }));
     });
   }
 
@@ -436,8 +457,9 @@ async function fillDefinition(partData, lang) {
   }
 
   target.classList.remove('is-empty');
+  const cleanText = text.replace(/==+\s*[^=]+\s*==+/g, ' ').replace(/\s{2,}/g, ' ').trim();
   target.innerHTML = `
-    ${escapeHtml(text)}
+    ${escapeHtml(cleanText)}
     <a class="definition-source" href="https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(base)}"
        target="_blank" rel="noopener">${escapeHtml(translate('read_more', lang))}</a>
   `;

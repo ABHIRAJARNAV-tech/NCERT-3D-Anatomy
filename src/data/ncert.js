@@ -180,6 +180,324 @@ export function isSkullPart(partId) {
   return /tooth|incisor|canine|premolar|molar|nasal septal|alar cartilage/i.test(partId);
 }
 
+// Ribs, Costal Cartilages, Sternum & Vertebral Column (Axial Skeleton)
+export const THORAX_SPINE_COLOR_GROUPS = [
+  {
+    id: 'cervical_atlas',
+    label: 'Atlas C1 (1)',
+    division: 'Vertebral Column — Cervical',
+    region: 'thorax',
+    color: '#ef476f',
+    primaryId: 'Atlas (C1)',
+    match: name => name === 'Atlas (C1)',
+    note: 'Supports the dicondylic skull (Atlanto-occipital condyloid joint).'
+  },
+  {
+    id: 'cervical_axis',
+    label: 'Axis C2 (1)',
+    division: 'Vertebral Column — Cervical',
+    region: 'thorax',
+    color: '#f78c6b',
+    primaryId: 'Axis (C2)',
+    match: name => name === 'Axis (C2)',
+    note: 'Pivot joint with Atlas via the odontoid process (dens).'
+  },
+  {
+    id: 'cervical_rest',
+    label: 'Cervical C3–C7 (5)',
+    division: 'Vertebral Column — Cervical',
+    region: 'thorax',
+    color: '#ffd166',
+    primaryId: 'Vertebra C4',
+    match: name => /^Vertebra C[3-7]$/.test(name),
+    note: '7 cervical vertebrae total in almost all mammals.'
+  },
+  {
+    id: 'thoracic_spine',
+    label: 'Thoracic T1–T12 (12)',
+    division: 'Vertebral Column — Thoracic',
+    region: 'thorax',
+    color: '#06d6a0',
+    primaryId: 'Vertebra T6',
+    match: name => /^Vertebra T\d+$/.test(name),
+    note: 'Articulate dorsally with the 12 pairs of bicephalic ribs.'
+  },
+  {
+    id: 'lumbar_spine',
+    label: 'Lumbar L1–L5 (5)',
+    division: 'Vertebral Column — Lumbar',
+    region: 'thorax',
+    color: '#118ab2',
+    primaryId: 'Vertebra L3',
+    match: name => /^Vertebra L[1-5]$/.test(name),
+    note: 'Largest weight-bearing vertebrae in the lower back.'
+  },
+  {
+    id: 'sacrum',
+    label: 'Sacrum (1 fused)',
+    division: 'Vertebral Column — Sacral',
+    region: 'thorax',
+    color: '#6c5ce7',
+    primaryId: 'Sacrum',
+    match: name => name === 'Sacrum',
+    note: '5 fused sacral vertebrae joining the pelvic girdle.'
+  },
+  {
+    id: 'coccyx',
+    label: 'Coccyx (1 fused)',
+    division: 'Vertebral Column — Coccygeal',
+    region: 'thorax',
+    color: '#a29bfe',
+    primaryId: 'Coccyx',
+    match: name => name === 'Coccyx',
+    note: '4 fused vestigial tailbone vertebrae.'
+  },
+  {
+    id: 'sternum_manubrium',
+    label: 'Manubrium',
+    division: 'Thoracic Cage — Sternum',
+    region: 'thorax',
+    color: '#e07a5f',
+    primaryId: 'Manubrium of sternum',
+    match: name => name === 'Manubrium of sternum',
+    note: 'Upper flat shield of sternum; meets clavicles & 1st ribs.'
+  },
+  {
+    id: 'sternum_body',
+    label: 'Sternum Body & Xiphoid',
+    division: 'Thoracic Cage — Sternum',
+    region: 'thorax',
+    color: '#c85a3b',
+    primaryId: 'Body of sternum',
+    match: name => name === 'Body of sternum' || name === 'Xiphoid process',
+    note: 'Ventral midline flat bone anchoring true ribs 2–7.'
+  },
+  {
+    id: 'true_ribs',
+    label: 'True Ribs 1–7 (14)',
+    division: 'Thoracic Cage — Ribs',
+    region: 'thorax',
+    color: '#4ea8de',
+    primaryId: 'Fifth rib.r',
+    match: name => /^(First|Second|Third|Fourth|Fifth|Sixth|Seventh) rib\.[lr]$/.test(name),
+    note: 'Vertebrosternal ribs connected directly to sternum via hyaline cartilage.'
+  },
+  {
+    id: 'false_ribs',
+    label: 'False Ribs 8–10 (6)',
+    division: 'Thoracic Cage — Ribs',
+    region: 'thorax',
+    color: '#f4a261',
+    primaryId: 'Ninth rib.r',
+    match: name => /^(Eighth|Ninth|Tenth) rib\.[lr]$/.test(name),
+    note: 'Vertebrochondral ribs joining the 7th rib cartilage ventrally.'
+  },
+  {
+    id: 'floating_ribs',
+    label: 'Floating Ribs 11–12 (4)',
+    division: 'Thoracic Cage — Ribs',
+    region: 'thorax',
+    color: '#e63946',
+    primaryId: 'Twelfth rib.r',
+    match: name => /^(Eleventh|Twelfth) rib\.[lr]$/.test(name),
+    note: 'Not connected ventrally; protect the kidneys dorsally.'
+  },
+  {
+    id: 'costal_cartilage',
+    label: 'Costal Cartilages',
+    division: 'Thoracic Cage — Cartilage',
+    region: 'thorax',
+    color: '#90e0ef',
+    primaryId: 'Costal cartilage of fifth rib.r',
+    match: name => /^Costal cartilage of .+ rib\.[lr]$/.test(name),
+    note: 'Hyaline cartilage bridges enabling ribcage elasticity during breathing.'
+  }
+];
+
+// Pectoral Girdle & Upper Limb (64 bones) + Pelvic Girdle & Lower Limb (62 bones)
+export const UPPER_LIMB_COLOR_GROUPS = [
+  {
+    id: 'clavicle',
+    label: 'Clavicle (2)',
+    division: 'Pectoral Girdle',
+    region: 'upper',
+    color: '#e9c46a',
+    primaryId: 'Clavicle.r',
+    match: name => /^Clavicle\.[lr]$/.test(name),
+    note: 'S-shaped collar bone with two curvatures.'
+  },
+  {
+    id: 'scapula',
+    label: 'Scapula (2)',
+    division: 'Pectoral Girdle',
+    region: 'upper',
+    color: '#f4a261',
+    primaryId: 'Scapula.r',
+    match: name => /^Scapula\.[lr]$/.test(name),
+    note: 'Triangular blade with Acromion spine & Glenoid cavity.'
+  },
+  {
+    id: 'humerus',
+    label: 'Humerus (2)',
+    division: 'Upper Limb — Arm',
+    region: 'upper',
+    color: '#457b9d',
+    primaryId: 'Humerus.r',
+    match: name => /^Humerus\.[lr]$/.test(name),
+    note: 'Upper arm long bone forming shoulder ball-and-socket & elbow hinge.'
+  },
+  {
+    id: 'radius',
+    label: 'Radius (2)',
+    division: 'Upper Limb — Forearm',
+    region: 'upper',
+    color: '#2a9d8f',
+    primaryId: 'Radius.r',
+    match: name => /^Radius\.[lr]$/.test(name),
+    note: 'Thumb-side forearm bone rotating during pronation & supination.'
+  },
+  {
+    id: 'ulna',
+    label: 'Ulna (2)',
+    division: 'Upper Limb — Forearm',
+    region: 'upper',
+    color: '#e76f51',
+    primaryId: 'Ulna.r',
+    match: name => /^Ulna\.[lr]$/.test(name),
+    note: 'Medial forearm bone forming the elbow hinge notch.'
+  },
+  {
+    id: 'carpals',
+    label: 'Carpals (16)',
+    division: 'Upper Limb — Wrist',
+    region: 'upper',
+    color: '#9b5de5',
+    primaryId: 'Trapezium bone.r',
+    match: name => /^(Scaphoid|Lunate|Triquetrum|Pisiform|Trapezium|Trapezoid|Capitate|Hamate) bone\.[lr]$/.test(name),
+    note: '8 wrist bones per hand; gliding intercarpal joints & thumb saddle joint.'
+  },
+  {
+    id: 'metacarpals',
+    label: 'Metacarpals (10)',
+    division: 'Upper Limb — Palm',
+    region: 'upper',
+    color: '#00bbf9',
+    primaryId: 'First metacarpal bone.r',
+    match: name => /metacarpal bone\.[lr]$/.test(name),
+    note: '5 palm bones per hand; 1st forms saddle joint with trapezium.'
+  },
+  {
+    id: 'hand_phalanges',
+    label: 'Hand Phalanges (28)',
+    division: 'Upper Limb — Digits',
+    region: 'upper',
+    color: '#f15bb5',
+    primaryId: 'Proximal phalanx of first finger of hand.r',
+    match: name => /phalanx of .+ finger of hand\.[lr]$/.test(name),
+    note: 'Formula 2-3-3-3-3 (14 per hand).'
+  }
+];
+
+export const LOWER_LIMB_COLOR_GROUPS = [
+  {
+    id: 'hip_bone',
+    label: 'Coxal / Hip (2)',
+    division: 'Pelvic Girdle',
+    region: 'lower',
+    color: '#bc6c25',
+    primaryId: 'Hip bone.r',
+    match: name => /^Hip bone\.[lr]$/.test(name),
+    note: 'Fused Ilium + Ischium + Pubis with Acetabulum socket.'
+  },
+  {
+    id: 'femur',
+    label: 'Femur (2)',
+    division: 'Lower Limb — Thigh',
+    region: 'lower',
+    color: '#3b6998',
+    primaryId: 'Femur.r',
+    match: name => /^Femur\.[lr]$/.test(name),
+    note: 'Longest & strongest bone in the human body.'
+  },
+  {
+    id: 'patella',
+    label: 'Patella (2)',
+    division: 'Lower Limb — Knee',
+    region: 'lower',
+    color: '#ff9f1c',
+    primaryId: 'Patella.r',
+    match: name => /^Patella\.[lr]$/.test(name),
+    note: 'Cup-shaped sesamoid kneecap.'
+  },
+  {
+    id: 'tibia',
+    label: 'Tibia (2)',
+    division: 'Lower Limb — Shin',
+    region: 'lower',
+    color: '#2ec4b6',
+    primaryId: 'Tibia.r',
+    match: name => /^Tibia\.[lr]$/.test(name),
+    note: 'Medial weight-bearing lower leg bone.'
+  },
+  {
+    id: 'fibula',
+    label: 'Fibula (2)',
+    division: 'Lower Limb — Calf',
+    region: 'lower',
+    color: '#e71d36',
+    primaryId: 'Fibula.r',
+    match: name => /^Fibula\.[lr]$/.test(name),
+    note: 'Slender lateral lower leg bone stabilizing the ankle.'
+  },
+  {
+    id: 'tarsals',
+    label: 'Tarsals (14)',
+    division: 'Lower Limb — Ankle',
+    region: 'lower',
+    color: '#7209b7',
+    primaryId: 'Calcaneus.r',
+    match: name => /^(Talus|Calcaneus|Navicular bone|Cuboid bone|Medial cuneiform bone|Intermediate cuneiform bone|Lateral cuneiform bone|Sesamoid bones of foot)\.[lr]$/.test(name),
+    note: '7 ankle bones per foot (14 total); Calcaneus forms heel.'
+  },
+  {
+    id: 'metatarsals',
+    label: 'Metatarsals (10)',
+    division: 'Lower Limb — Foot Arch',
+    region: 'lower',
+    color: '#4361ee',
+    primaryId: 'First metatarsal bone.r',
+    match: name => /metatarsal bone\.[lr]$/.test(name),
+    note: '5 arch-forming foot bones per foot.'
+  },
+  {
+    id: 'foot_phalanges',
+    label: 'Foot Phalanges (28)',
+    division: 'Lower Limb — Toes',
+    region: 'lower',
+    color: '#f72585',
+    primaryId: 'Proximal phalanx of first finger of foot.r',
+    match: name => /phalanx of .+ finger of foot\.[lr]$/.test(name),
+    note: '14 toe phalanges per foot (formula 2-3-3-3-3).'
+  }
+];
+
+export const REGION_COLOR_GROUPS = {
+  skull: SKULL_COLOR_GROUPS,
+  thorax: THORAX_SPINE_COLOR_GROUPS,
+  upper: UPPER_LIMB_COLOR_GROUPS,
+  lower: LOWER_LIMB_COLOR_GROUPS
+};
+
+export function getRegionColorMatch(partId) {
+  if (!partId) return null;
+  for (const [region, groups] of Object.entries(REGION_COLOR_GROUPS)) {
+    for (const group of groups) {
+      if (group.match(partId)) return { region, group };
+    }
+  }
+  return null;
+}
+
 // Complete NCERT Class 11 bone & joint metadata resolver for any Z-Anatomy partId
 export function getNcertInfo(partId) {
   if (!partId) return null;
@@ -202,9 +520,18 @@ export function getNcertInfo(partId) {
               : 'Fibrous — Skull Sutures (Immovable)',
       note: skullGroup.note,
       color: skullGroup.color,
+      region: 'skull',
       isSkull: true
     };
   }
+
+  const regMatch = getRegionColorMatch(partId);
+  const info = getNcertNonSkullInfo(partId);
+  if (!info) return null;
+  return regMatch ? { ...info, color: regMatch.group.color, region: regMatch.region } : info;
+}
+
+function getNcertNonSkullInfo(partId) {
 
   if (partId === 'Atlas (C1)') {
     return {

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { state, setHiddenParts, setTransparentParts, setIsolatedPart, getPartState, setPartState, batchPartStates, notify } from '../state/store.js';
 import { getMeshRegistry, getMeshesBySystem, ownMeshesOf, withDescendants } from './loadModel.js';
+import { recordAction } from '../state/history.js';
 
 // --- Material ownership ------------------------------------------------------
 // Meshes share the 65 materials that came out of the GLB. A mesh only gets
@@ -82,6 +83,7 @@ function setStructureVisible(partId, visible) {
 
 export function hidePart(partId) {
   if (!getMeshRegistry().has(partId)) return;
+  recordAction(`Hide ${partId}`);
 
   // Hiding a structure hides what is nested inside it.
   batchPartStates(() => {
@@ -93,6 +95,7 @@ export function hidePart(partId) {
 
 export function showPart(partId) {
   if (!getMeshRegistry().has(partId)) return;
+  recordAction(`Show ${partId}`);
 
   batchPartStates(() => {
     withDescendants(partId).forEach(id => {
@@ -143,6 +146,7 @@ export function setPartTransparency(partId, opacity) {
 
 export function isolatePart(partId) {
   if (!getMeshRegistry().has(partId)) return;
+  recordAction(`Isolate ${partId}`);
 
   const keep = new Set(withDescendants(partId));
 
@@ -170,6 +174,7 @@ export function isolatePart(partId) {
 }
 
 export function restoreAllParts() {
+  recordAction('Show all parts');
   batchPartStates(() => {
     getMeshRegistry().forEach((node, id) => {
       setStructureVisible(id, true);
@@ -192,6 +197,7 @@ export function restoreAllParts() {
 }
 
 export function hideSystem(systemId) {
+  recordAction(`Hide ${systemId} system`);
   batchPartStates(() => {
     getMeshesBySystem(systemId).forEach(node => {
       const partId = node.userData.partId;
@@ -203,6 +209,7 @@ export function hideSystem(systemId) {
 }
 
 export function showSystem(systemId) {
+  recordAction(`Show ${systemId} system`);
   batchPartStates(() => {
     getMeshesBySystem(systemId).forEach(node => {
       const partId = node.userData.partId;
